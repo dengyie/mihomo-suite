@@ -196,6 +196,12 @@ while true; do
   for gw_log in /personal/zashboard/gateway*.log; do
     shrink_in_place "$gw_log" 20 5
   done
+  # sub-share stdout 日志: supervisor 侧已停轮转 (4.2.1 doRollover 崩溃丢日志窗口,
+  # 2026-11-28~29 mango-share 丢了 ~29h), 大小由 keeper 原地截断接管
+  shrink_in_place "/personal/sub-share/logs/mango-share.log" 20 5
+  shrink_in_place "/personal/sub-share/logs/relay-meter.log" 20 5
+  # keeper 自身日志 (tmpfs, supervisor 轮转同样停用)
+  shrink_in_place /tmp/mnt/clash/keeper.log 20 5
   prune_backups
 
   write_status "$status_7897" "$status_9090" "$ctrl_fail"

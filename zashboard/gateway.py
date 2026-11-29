@@ -1931,7 +1931,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def log_message(self, fmt, *args):
-        print('%s %s' % (self.address_string(), fmt % args), flush=True)
+        # 带时间戳的访问日志 (2026-11-30: 原格式只有 IP+行, 无法按天聚合排障)
+        print('%s %s %s' % (time.strftime('%Y-%m-%dT%H:%M:%S'),
+                            self.address_string(), fmt % args), flush=True)
 
 
 class Server(socketserver.ThreadingTCPServer):
