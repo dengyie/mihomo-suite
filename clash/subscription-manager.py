@@ -75,7 +75,10 @@ CLIENT_EXPORT_TOKEN_MODE = 0o640
 # 2026-11-27: REV '22' - 🎯Google 补 Gemini/AI Studio/NotebookLM/Antigravity 等 Google AI 域名
 # 2026-12-01: REV '23' - AI 业务组按服务命名: 🎯美国 拆为 gpt/claude/muse/grok 四组,
 #   四组共用同一份美国节点池(成员与旧 🎯美国 完全一致), 仅组名区分服务; 新增 grok 域名分流
-CLIENT_EXPORT_RENDER_REV = '23'
+# 2026-12-02: REV '24' - 规则表去冗余: 删 4 条被更宽规则完全覆盖的条目
+#   (anthropic.auth0.com<-auth0.com, clerk.anthropic.com<-anthropic.com,
+#   sift.com/siftscience.com<-DOMAIN-KEYWORD,sift); AI 四组构造收敛为单表达式
+CLIENT_EXPORT_RENDER_REV = '24'
 # 客户端订阅保留节点定义(本地 Merge.yaml listeners 等直接引用); 裸 AWS 节点不进
 # AUTO/业务组(本地 Script.js 以梯度 fallback 组替代), REV 19 起仅在 PROXY 全量手选中暴露。
 CLIENT_HIDE_FROM_GROUPS = frozenset({
@@ -298,6 +301,7 @@ GPT_GROUP = 'gpt'
 CLAUDE_GROUP = 'claude'
 MUSE_GROUP = 'muse'
 GROK_GROUP = 'grok'
+AI_GROUPS = (GPT_GROUP, CLAUDE_GROUP, MUSE_GROUP, GROK_GROUP)
 CLIENT_CLAUDE_RULES = [
     # 核心业务
     'DOMAIN-SUFFIX,claude.ai,' + CLAUDE_GROUP,
@@ -310,13 +314,9 @@ CLIENT_CLAUDE_RULES = [
     'DOMAIN,servd-anthropic-website.b-cdn.net,' + CLAUDE_GROUP,
     'DOMAIN,anthropic.com.cdn.cloudflare.net,' + CLAUDE_GROUP,
     'DOMAIN,anthropic-com.ghost.io,' + CLAUDE_GROUP,
-    # 认证鉴权
-    'DOMAIN,anthropic.auth0.com,' + CLAUDE_GROUP,
+    # 认证鉴权 (anthropic.auth0.com / clerk.anthropic.com 由下列更宽规则覆盖, 不重复列举)
     'DOMAIN-SUFFIX,auth0.com,' + CLAUDE_GROUP,
-    'DOMAIN-SUFFIX,clerk.anthropic.com,' + CLAUDE_GROUP,
-    # 监控/遥测/反欺诈风控（防封核心）
-    'DOMAIN-SUFFIX,sift.com,' + CLAUDE_GROUP,
-    'DOMAIN-SUFFIX,siftscience.com,' + CLAUDE_GROUP,
+    # 监控/遥测/反欺诈风控（防封核心; sift.com / siftscience.com 由 KEYWORD 覆盖）
     'DOMAIN-KEYWORD,sift,' + CLAUDE_GROUP,
     'DOMAIN-SUFFIX,statsigapi.net,' + CLAUDE_GROUP,
     'DOMAIN-SUFFIX,statsig.com,' + CLAUDE_GROUP,
@@ -3448,10 +3448,7 @@ class SubscriptionEngine:
                 _business_group(GOOGLE_GROUP, 'url-test', google_members,
                                 CLIENT_GOOGLE_TEST_URL),
                 # REV 23: 四组共用美国节点池, 成员完全一致, 仅组名区分服务
-                _business_group(GPT_GROUP, 'fallback', us_members),
-                _business_group(CLAUDE_GROUP, 'fallback', us_members),
-                _business_group(MUSE_GROUP, 'fallback', us_members),
-                _business_group(GROK_GROUP, 'fallback', us_members),
+                *[_business_group(n, 'fallback', us_members) for n in AI_GROUPS],
                 {
                     'name': HOME_GROUP,
                     'type': 'select',

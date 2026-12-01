@@ -1073,6 +1073,14 @@ def test_client_ai_groups_split_by_service_share_us_pool_and_never_direct(temp_c
     assert "IP-CIDR,157.240.0.0/16,muse,no-resolve" in rules
     # grok 分流必须在 MATCH 之前(顺序回归会让 x.ai 静默落回 PROXY)
     assert rules.index("DOMAIN-SUFFIX,x.ai,grok") < rules.index("MATCH,PROXY")
+    # REV 24: 被更宽规则完全覆盖的条目已删除, 覆盖规则仍在(路由等价)
+    for covered in ("DOMAIN,anthropic.auth0.com,claude",
+                    "DOMAIN-SUFFIX,clerk.anthropic.com,claude",
+                    "DOMAIN-SUFFIX,sift.com,claude",
+                    "DOMAIN-SUFFIX,siftscience.com,claude"):
+        assert covered not in rules
+    for wider in ("DOMAIN-SUFFIX,auth0.com,claude", "DOMAIN-KEYWORD,sift,claude"):
+        assert wider in rules
     assert not any(
         legacy in r for r in rules
         for legacy in ("🎯Claude", "🎯Meta", "🎯OpenAI", "🎯美国")
@@ -2993,7 +3001,7 @@ def test_load_mesh_gradients_tolerates_bad_file(tmp_path):
 
 def test_client_export_render_rev_pinned():
     """唯一的 REV 钉子: 改了客户端渲染形状就在这里同步 bump(会使客户端缓存失效)。"""
-    assert sm.CLIENT_EXPORT_RENDER_REV == "23"
+    assert sm.CLIENT_EXPORT_RENDER_REV == "24"
 
 
 def test_gradient_group_fails_over_fast():
