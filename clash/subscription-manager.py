@@ -73,7 +73,9 @@ CLIENT_EXPORT_TOKEN_MODE = 0o640
 # 2026-11-27: REV '21' - 梯度组 60s 探测 + max-failed-times 2: 客户端出境 UDP 被丢时
 #   尽快切到 TCP/EasyTier mesh, 不再卡在已死的 TUIC 上等 120s 周期探测
 # 2026-11-27: REV '22' - 🎯Google 补 Gemini/AI Studio/NotebookLM/Antigravity 等 Google AI 域名
-CLIENT_EXPORT_RENDER_REV = '22'
+# 2026-12-01: REV '23' - AI 业务组按服务命名: 🎯美国 拆为 gpt/claude/muse/grok 四组,
+#   四组共用同一份美国节点池(成员与旧 🎯美国 完全一致), 仅组名区分服务; 新增 grok 域名分流
+CLIENT_EXPORT_RENDER_REV = '23'
 # 客户端订阅保留节点定义(本地 Merge.yaml listeners 等直接引用); 裸 AWS 节点不进
 # AUTO/业务组(本地 Script.js 以梯度 fallback 组替代), REV 19 起仅在 PROXY 全量手选中暴露。
 CLIENT_HIDE_FROM_GROUPS = frozenset({
@@ -288,10 +290,14 @@ CLIENT_HOME_BROADBAND_RULES = [
 ]
 
 GOOGLE_GROUP = '🎯Google'
-# 2026-11-27 REV 18: Claude/Meta/OpenAI 三组成员几乎一致(同一美国纯净出口选型),
-# 合并为单一 🎯美国 组; 三套规则清单保留各自来源注释, 统一指向该组。
-US_GROUP = '🎯美国'
-CLAUDE_GROUP = US_GROUP
+# 2026-12-01 REV 23: AI 业务组按服务命名(gpt/claude/muse/grok)。四组共用同一份
+# 美国节点池(groups.us, 否则 claude -> meta -> openai 并集), 成员完全一致,
+# 仅组名区分服务; 旧的合并组 🎯美国 退役。
+# muse = Meta/Muse.ai 渠道(见下方 META 规则注释)。
+GPT_GROUP = 'gpt'
+CLAUDE_GROUP = 'claude'
+MUSE_GROUP = 'muse'
+GROK_GROUP = 'grok'
 CLIENT_CLAUDE_RULES = [
     # 核心业务
     'DOMAIN-SUFFIX,claude.ai,' + CLAUDE_GROUP,
@@ -331,7 +337,7 @@ CLIENT_CLAUDE_RULES = [
 # Threads 全家桶 + muse.ai (Meta Muse 视频模型网页端, Meta CDN, 境内直连流级
 # 丢包判死刑, 见 muse2api 手册)。IP 段经 RIPEstat 核对全部在 AS32934 宣告内;
 # 沿用 Claude 教训严禁 IP-ASN (ASN.mmdb 缺失时 mihomo 联网下载 90s 超时炸配置)。
-META_GROUP = US_GROUP
+META_GROUP = MUSE_GROUP
 CLIENT_META_RULES = [
     # Facebook 全家桶
     'DOMAIN-SUFFIX,facebook.com,' + META_GROUP,
@@ -373,13 +379,20 @@ CLIENT_META_RULES = [
     'IP-CIDR6,2620:0:1c00::/40,' + META_GROUP + ',no-resolve',
     'IP-CIDR6,2a03:2880::/29,' + META_GROUP + ',no-resolve',
 ]
-OPENAI_GROUP = US_GROUP
+OPENAI_GROUP = GPT_GROUP
 CLIENT_OPENAI_RULES = [
     'DOMAIN-SUFFIX,openai.com,' + OPENAI_GROUP,
     'DOMAIN-SUFFIX,chatgpt.com,' + OPENAI_GROUP,
     'DOMAIN-SUFFIX,oaistatic.com,' + OPENAI_GROUP,
     'DOMAIN-SUFFIX,oaiusercontent.com,' + OPENAI_GROUP,
     'DOMAIN-SUFFIX,auth0.openai.com,' + OPENAI_GROUP,
+]
+# 2026-12-01 REV 23: xAI/Grok 渠道独立成组(与 gpt/claude/muse 同池)。
+CLIENT_GROK_RULES = [
+    'DOMAIN-SUFFIX,x.ai,' + GROK_GROUP,
+    'DOMAIN-SUFFIX,grok.com,' + GROK_GROUP,
+    'DOMAIN-SUFFIX,grokx.ai,' + GROK_GROUP,
+    'DOMAIN-SUFFIX,grokusercontent.com,' + GROK_GROUP,
 ]
 CLIENT_GOOGLE_RULES = [
     # Google AI endpoints: single source in google_ai_rules.py (shared with
@@ -3339,7 +3352,7 @@ class SubscriptionEngine:
         # available 同步剔除: 显式清单(groups.claude 等)误写裸节点也会被 resolve_simple_group 过滤。
         group_hidden = CLIENT_HIDE_FROM_GROUPS & available
         # REV 19: PROXY 是全量手选入口, 裸 AWS(已走 mesh dialer, 可用)回到 PROXY;
-        # 仍不进 AUTO 与业务组(🎯Google/🎯美国 为人工优选清单)。
+        # 仍不进 AUTO 与业务组(🎯Google/gpt/claude/muse/grok 为人工优选清单)。
         select_names = list(names)
         if group_hidden:
             available = available - group_hidden
@@ -3380,8 +3393,9 @@ class SubscriptionEngine:
             available,
             fallback=openai_fallback,
         ) or ['PROXY']
-        # REV 18: 🎯美国 = groups.us(若声明) 否则 claude -> meta -> openai 并集(保序),
-        # fallback 语义下首个成员即首选出口, 故 claude 优选清单打头。
+        # REV 23: 四组共用同一份美国节点池 = groups.us(若声明) 否则
+        # claude -> meta -> openai 并集(保序), fallback 语义下首个成员即首选出口,
+        # 故 claude 优选清单打头。
         explicit_us = resolve_simple_group(simple_groups, LOCAL_GROUP_US, available) \
             if LOCAL_GROUP_US in simple_groups else []
         us_pool = explicit_us or (claude_members + meta_members + openai_members)
@@ -3429,11 +3443,15 @@ class SubscriptionEngine:
                     'proxies': auto_members,
                 },
                 # 2026-11-27 REV 17: 业务组成员是人工优选清单, 只在组内故障转移,
-                # 不引入组外兜底。Google 按延迟择优; 🎯美国(Claude/Meta/OpenAI)风控敏感,
+                # 不引入组外兜底。Google 按延迟择优; AI 四组(gpt/claude/muse/grok)风控敏感,
                 # fallback 按清单顺序粘住首个可用节点, 仅其失效时才切换出口 IP。
                 _business_group(GOOGLE_GROUP, 'url-test', google_members,
                                 CLIENT_GOOGLE_TEST_URL),
-                _business_group(US_GROUP, 'fallback', us_members),
+                # REV 23: 四组共用美国节点池, 成员完全一致, 仅组名区分服务
+                _business_group(GPT_GROUP, 'fallback', us_members),
+                _business_group(CLAUDE_GROUP, 'fallback', us_members),
+                _business_group(MUSE_GROUP, 'fallback', us_members),
+                _business_group(GROK_GROUP, 'fallback', us_members),
                 {
                     'name': HOME_GROUP,
                     'type': 'select',
@@ -3448,6 +3466,7 @@ class SubscriptionEngine:
                 + list(CLIENT_CLAUDE_RULES)
                 + list(CLIENT_META_RULES)
                 + list(CLIENT_OPENAI_RULES)
+                + list(CLIENT_GROK_RULES)
                 + list(CLIENT_GOOGLE_RULES)
                 + list(CLIENT_FINAL_RULES)
             ),

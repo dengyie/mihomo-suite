@@ -41,7 +41,7 @@ ok(!outNames.has("🏠home-win-CF") && !outNames.has("[自建] 🏠home-win-CF")
 const SELF_TAG = "[自建] ";
 const mustHave = [
   "VLESS-Huawei-SH-Reality", "[share] 🇺🇸US-Vmess2(Bwh)", "🏠home-win-mesh",
-  "[tomorin] [anytls]VN Hanoi VNPT", "AnyTLS-googlevps", "[share] 🇭🇰HK-Warp1(Sak)",
+  "[tomorin] VN Hanoi VNPT IPv6", "AnyTLS-googlevps", "[share] 🇭🇰HK-Warp1(Ten)",
   "[tomorin] US LAS Buyvm IPv6", "TUIC-Azure", "🇺🇸PIGEONW-家宽-01",
 ];
 // self-built names carry "[自建] " + optional region flag; airport names keep their flag
@@ -57,7 +57,7 @@ const rawInputNames = new Set((config.proxies || []).map((p) => p?.name).filter(
 for (const n of rawInputNames) {
   if (!exclude.has(n)) ok(outNames.has(n), `non-excluded proxy dropped: ${n}`);
 }
-const expectProxies = Number(process.env.EXPECT_PROXIES || 130);
+const expectProxies = Number(process.env.EXPECT_PROXIES || 177);
 ok(outNames.size === expectProxies, `proxy count ${outNames.size} != ${expectProxies}`);
 
 // 3. mesh node injected and first member of 🏠家宽 (no CF fallback)
@@ -82,22 +82,36 @@ for (const g of out["proxy-groups"] || []) {
 }
 
 // 5. expected member counts (snapshot-coupled: re-pin when sub.json is refreshed)
-// REV 18: 🎯Claude/🎯OpenAI/🎯Meta merged into 🎯美国; per-host gradients are hidden fallbacks.
-const US = "🎯美国";
-const expectCounts = JSON.parse(process.env.EXPECT_COUNTS || "null") || { PROXY: 114, "🎯Google": 31, [US]: 30, "🏠家宽": 2 };
+// REV 23: the shared US pool is emitted as four per-service groups (gpt/claude/muse/grok).
+const US = "🎯美国"; // retired merged group: must be absent from new exports
+const AI_GROUPS = ["gpt", "claude", "muse", "grok"];
+const expectCounts = JSON.parse(process.env.EXPECT_COUNTS || "null") || { PROXY: 161, "🎯Google": 46, "🏠家宽": 2 };
 for (const [name, want] of Object.entries(expectCounts)) {
   const g = (out["proxy-groups"] || []).find((x) => x?.name === name);
   ok(g && (g.proxies || []).length === want, `group ${name}: ${(g && (g.proxies || []).length) || "missing"} != ${want}`);
 }
+const aiGroups = AI_GROUPS.map((n) => (out["proxy-groups"] || []).find((x) => x?.name === n));
+aiGroups.forEach((g, i) => ok(g, `missing AI group ${AI_GROUPS[i]}`));
+const aiSizes = aiGroups.map((g) => (g && g.proxies || []).length);
+// 绝对值锚: 只断言"四组等长且非空"时, 四组一起缩小也照样通过。
+const expectAiSize = Number(process.env.EXPECT_AI_SIZE || 70);
+ok(aiSizes.every((n) => n === expectAiSize), `AI group size ${aiSizes.join("/")} != ${expectAiSize}`);
+// REV 23 契约: 四组共享同一份美国池 —— 不是"长度相同", 而是"成员逐字相同并保持顺序"。
+const aiSignatures = aiGroups.map((g) => JSON.stringify((g && g.proxies) || null));
+ok(aiSignatures.every((s) => s === aiSignatures[0]), "AI groups do not share the identical member pool");
+ok(!(out["proxy-groups"] || []).some((g) => g?.name === US), "legacy merged group 🎯美国 still present");
 
 // 6. rules sane
 const rules = out.rules || [];
 ok(rules.some((r) => /^MATCH,/.test(r)), "no MATCH rule");
-ok(rules.some((r) => r === "DOMAIN-SUFFIX,claude.ai," + US), "claude rules lost");
-ok(rules.some((r) => r === "DOMAIN-SUFFIX,openai.com," + US), "openai rules lost");
+ok(rules.some((r) => r === "DOMAIN-SUFFIX,claude.ai,claude"), "claude rules lost");
+ok(rules.some((r) => r === "DOMAIN-SUFFIX,openai.com,gpt"), "openai rules lost");
+ok(rules.some((r) => r === "DOMAIN-SUFFIX,x.ai,grok"), "grok rules lost");
+ok(rules.some((r) => r === "DOMAIN-SUFFIX,muse.ai,muse"), "muse rules lost");
 ok(!rules.some((r) => /🎯(Claude|OpenAI|Meta)(,|$)/.test(r)), "rule still targets a legacy US group");
+ok(!rules.some((r) => new RegExp("," + US + "$").test(r)), "rule still targets the retired merged group");
 // 7. exposed set: only curated groups are visible in the panel
-const EXPOSED = new Set(["PROXY", "🎯Google", US, "🎯ZCode", "🌏港澳台优选", "🏠家宽", "GLOBAL"]);
+const EXPOSED = new Set(["PROXY", "🎯Google", ...AI_GROUPS, "🎯ZCode", "🌏港澳台优选", "🏠家宽", "GLOBAL"]);
 for (const g of out["proxy-groups"] || []) {
   ok(EXPOSED.has(g.name) || g.hidden === true, `group ${g.name} is exposed but not in the curated set`);
 }

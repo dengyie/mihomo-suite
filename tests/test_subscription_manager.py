@@ -1027,9 +1027,9 @@ def test_client_google_group_uses_simple_groups_list(temp_clash_root):
     assert google_group["proxies"] == ["Pinned-US"]
 
 
-def test_client_us_group_merges_claude_meta_openai_and_never_direct(temp_clash_root):
-    """REV 18 (2026-11-27): 🎯Claude/🎯Meta/🎯OpenAI 合并为 🎯美国 单组; 成员为三份
-    清单保序并集(claude 打头); Claude/Meta/OpenAI 三套规则全部指向 🎯美国, 零 DIRECT。"""
+def test_client_ai_groups_split_by_service_share_us_pool_and_never_direct(temp_clash_root):
+    """REV 23 (2026-12-01): AI 业务组按服务命名 gpt/claude/muse/grok, 四组共用同一份
+    美国节点池(成员 = 三份清单保序并集, claude 打头); 各服务规则分别指向对应组, 零 DIRECT。"""
     engine = SubscriptionEngine(root=temp_clash_root)
     (temp_clash_root / "airports").mkdir(parents=True, exist_ok=True)
     (temp_clash_root / "airports" / "local-nodes.yaml").write_text(
@@ -1052,26 +1052,41 @@ def test_client_us_group_merges_claude_meta_openai_and_never_direct(temp_clash_r
     )
     doc = yaml.safe_load(engine.render_client_clash_config(fetch_remote=False))
     groups = {g["name"]: g for g in doc["proxy-groups"]}
-    for legacy in ("🎯Claude", "🎯Meta", "🎯OpenAI"):
+    for legacy in ("🎯Claude", "🎯Meta", "🎯OpenAI", "🎯美国"):
         assert legacy not in groups
-    us = groups["🎯美国"]
-    assert us["type"] == "fallback"
-    assert us["proxies"] == ["[自建] 🇺🇸TUIC-googlevps", "美国_BGP_A", "美国_BGP_B"]
-    assert "🇯🇵日本-直连" not in us["proxies"]
+    expected = ["[自建] 🇺🇸TUIC-googlevps", "美国_BGP_A", "美国_BGP_B"]
+    for name in ("gpt", "claude", "muse", "grok"):
+        grp = groups[name]
+        assert grp["type"] == "fallback"
+        assert grp["proxies"] == expected
+        assert "🇯🇵日本-直连" not in grp["proxies"]
     rules = doc["rules"]
-    for domain in ("claude.ai", "anthropic.com", "openai.com", "chatgpt.com",
-                   "facebook.com", "instagram.com", "whatsapp.com", "muse.ai", "meta.ai"):
-        assert f"DOMAIN-SUFFIX,{domain},🎯美国" in rules
-    assert "IP-CIDR,160.79.104.0/21,🎯美国,no-resolve" in rules
-    assert "IP-CIDR,157.240.0.0/16,🎯美国,no-resolve" in rules
-    assert not any("🎯Claude" in r or "🎯Meta" in r or "🎯OpenAI" in r for r in rules)
-    us_rules = [r for r in rules if "🎯美国" in r]
-    assert us_rules and all("DIRECT" not in r for r in us_rules)
+    for domain in ("claude.ai", "anthropic.com"):
+        assert f"DOMAIN-SUFFIX,{domain},claude" in rules
+    for domain in ("openai.com", "chatgpt.com"):
+        assert f"DOMAIN-SUFFIX,{domain},gpt" in rules
+    for domain in ("facebook.com", "instagram.com", "whatsapp.com", "muse.ai", "meta.ai"):
+        assert f"DOMAIN-SUFFIX,{domain},muse" in rules
+    for domain in ("x.ai", "grok.com", "grokx.ai", "grokusercontent.com"):
+        assert f"DOMAIN-SUFFIX,{domain},grok" in rules
+    assert "IP-CIDR,160.79.104.0/21,claude,no-resolve" in rules
+    assert "IP-CIDR,157.240.0.0/16,muse,no-resolve" in rules
+    # grok 分流必须在 MATCH 之前(顺序回归会让 x.ai 静默落回 PROXY)
+    assert rules.index("DOMAIN-SUFFIX,x.ai,grok") < rules.index("MATCH,PROXY")
+    assert not any(
+        legacy in r for r in rules
+        for legacy in ("🎯Claude", "🎯Meta", "🎯OpenAI", "🎯美国")
+    )
+    ai_rules = [
+        r for r in rules
+        if len(r.split(",")) >= 3 and r.split(",")[2] in ("gpt", "claude", "muse", "grok")
+    ]
+    assert ai_rules and all("DIRECT" not in r for r in ai_rules)
     assert len(rules) == len(set(rules))
     assert sm.validate_client_clash_yaml(yaml.safe_dump(doc, allow_unicode=True)) == []
 
 
-def test_client_us_group_prefers_explicit_us_list(temp_clash_root):
+def test_client_ai_groups_prefer_explicit_us_list(temp_clash_root):
     engine = SubscriptionEngine(root=temp_clash_root)
     (temp_clash_root / "airports").mkdir(parents=True, exist_ok=True)
     (temp_clash_root / "airports" / "local-nodes.yaml").write_text(
@@ -1087,8 +1102,9 @@ def test_client_us_group_prefers_explicit_us_list(temp_clash_root):
         encoding="utf-8",
     )
     doc = yaml.safe_load(engine.render_client_clash_config(fetch_remote=False))
-    us = {g["name"]: g for g in doc["proxy-groups"]}["🎯美国"]
-    assert us["proxies"] == ["美国_BGP_B", "美国_BGP_A"]
+    groups = {g["name"]: g for g in doc["proxy-groups"]}
+    for name in ("gpt", "claude", "muse", "grok"):
+        assert groups[name]["proxies"] == ["美国_BGP_B", "美国_BGP_A"]
 
 
 def test_client_bare_aws_only_in_proxy_select(temp_clash_root):
@@ -2817,9 +2833,10 @@ def test_client_business_groups_fail_over_inside_curated_members(temp_clash_root
     assert google["url"] == "https://www.google.com/generate_204"
     # members are exactly the curated list: no PROXY/AUTO/DIRECT/relay fallbacks
     assert google["proxies"] == ["[自建] 🇺🇸TUIC-googlevps", "[自建] 🇺🇸AnyTLS-googlevps", "美国_BGP_A"]
-    us = groups["🎯美国"]
-    assert us["type"] == "fallback"
-    assert us["proxies"][0] == "[自建] 🇺🇸TUIC-googlevps"  # order = preference
+    for name in ("gpt", "claude", "muse", "grok"):
+        ai = groups[name]
+        assert ai["type"] == "fallback"
+        assert ai["proxies"][0] == "[自建] 🇺🇸TUIC-googlevps"  # order = preference
     assert groups["PROXY"]["type"] == "select"
     assert groups["🏠家宽"]["type"] == "select"
 
@@ -2925,7 +2942,8 @@ def test_client_gradient_collapses_host_nodes_in_every_group(temp_clash_root):
     groups = {g["name"]: g for g in doc["proxy-groups"]}
     gv, az = "[自建] 🇺🇸googlevps-梯度", "[自建] 🇭🇰Azure-梯度"
     raw = {_GVPS_TUIC, _GVPS_ANYTLS, _GVPS_MESH_HTTP, _AZ_VLESS, _AZ_ANYTLS}
-    for name in ("PROXY", "AUTO", "🎯Google", "🎯美国"):
+    ai_groups = ("gpt", "claude", "muse", "grok")
+    for name in ("PROXY", "AUTO", "🎯Google") + ai_groups:
         assert not raw & set(groups[name]["proxies"]), name
     assert groups["PROXY"]["proxies"][:3] == ["AUTO", gv, az]
     assert "[自建] 🇮🇳VLESS-India-Reality" in groups["PROXY"]["proxies"]
@@ -2933,10 +2951,11 @@ def test_client_gradient_collapses_host_nodes_in_every_group(temp_clash_root):
     assert gv in groups["AUTO"]["proxies"]
     # curated groups keep their in-group order, host collapsed at first position
     assert groups["🎯Google"]["proxies"] == [gv, "美国_BGP_A"]
-    assert groups["🎯美国"]["proxies"] == [gv, "美国_BGP_A"]
+    for name in ai_groups:
+        assert groups[name]["proxies"] == [gv, "美国_BGP_A"]
     # exposed set: only PROXY + business groups are visible
     visible = [g["name"] for g in doc["proxy-groups"] if not g.get("hidden")]
-    assert visible == ["PROXY", "🎯Google", "🎯美国", "🏠家宽"]
+    assert visible == ["PROXY", "🎯Google", *ai_groups, "🏠家宽"]
 
 
 def test_client_gradient_without_mesh_dialer_keeps_public_failover(temp_clash_root):
@@ -2974,7 +2993,7 @@ def test_load_mesh_gradients_tolerates_bad_file(tmp_path):
 
 def test_client_export_render_rev_pinned():
     """唯一的 REV 钉子: 改了客户端渲染形状就在这里同步 bump(会使客户端缓存失效)。"""
-    assert sm.CLIENT_EXPORT_RENDER_REV == "22"
+    assert sm.CLIENT_EXPORT_RENDER_REV == "23"
 
 
 def test_gradient_group_fails_over_fast():

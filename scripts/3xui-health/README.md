@@ -10,7 +10,8 @@
 - 全局 `Script.js`（`enable_builtin_enhanced: true` 时对所有配置生效）是唯一
   长期生效的位置；`main()` 开头的 `dropDeadNodes()` 删节点，
   `pruneProxyGroups()` 自动把组员对账清干净。
-- ⚠️ 名单必须**指纹门控**（`🏠家宽` + `🎯美国` 同时存在，兼容旧版 `🎯Claude` + `🎯OpenAI`；已不再使用已退役的 `MangoCF` / `🏠home-win-CF`）：
+- ⚠️ 名单必须**指纹门控**（`🏠家宽` + `gpt`/`claude`/`muse`/`grok` 四组同时存在，
+  兼容旧版 `🎯美国` 以及更早的 `🎯Claude` + `🎯OpenAI`；已不再使用已退役的 `MangoCF` / `🏠home-win-CF`）：
   草莓订阅 `RT86t6ly58RD` 和宝可梦订阅 `Ri4BTq8ZwowL` 有同名节点但服务器不同，
   按名字全局删会误伤。
 
@@ -41,6 +42,11 @@ node scripts/3xui-health/harness.js
 node scripts/3xui-health/guard-test.js
 "/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo" -t -f /tmp/scripts/after-test.yaml
 ```
+
+> ⚠️ harness 的计数是**快照耦合**的：`EXPECT_PROXIES`（默认 177）、`EXPECT_COUNTS`
+> （PROXY/🎯Google/🏠家宽）、`EXPECT_AI_SIZE`（gpt/claude/muse/grok 四组各 70）都对应
+> 当前 sub.json。按上面第 1 步刷新订阅后如果数量变了，用环境变量覆盖先跑通，再把新值
+> 钉回默认值——不要为了让 harness 变绿而放宽断言。
 
 ## 实测结论（2026-11-02）
 

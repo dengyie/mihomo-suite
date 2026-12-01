@@ -22,9 +22,11 @@ const deadName = exclude.find((n) => rawSet.has(n)) || exclude[0];
 const fail = [];
 const ok = (cond, msg) => { if (!cond) fail.push(msg); };
 
-// Sanity: the group we target is referenced by rules (REV 18 name, legacy fallback).
+// Sanity: the group we target is referenced by rules (REV 23 name, legacy fallbacks).
 const rules = config.rules || [];
-const TARGET = config["proxy-groups"].some((g) => g.name === "🎯美国") ? "🎯美国" : "🎯Claude";
+const AI_GROUPS = ["gpt", "claude", "muse", "grok"];
+const TARGET = AI_GROUPS.find((n) => config["proxy-groups"].some((g) => g.name === n))
+  || (config["proxy-groups"].some((g) => g.name === "🎯美国") ? "🎯美国" : "🎯Claude");
 ok(rules.some((r) => r.endsWith("," + TARGET)), "fixture: no rule references " + TARGET);
 
 // Case 1: rule-referenced group with only dead members.
