@@ -100,9 +100,13 @@ run_logged() {
   out=$("$@" 2>&1 9>&-); rc=$?
   [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/  /'
   [ "$rc" -eq 0 ] || say "WARN $label rc=$rc"
-  # 本轮关键子命令输出留档 keeper-status.json (healthz/metrics 可观测), 只留末行
+  # 本轮关键子命令输出留档 keeper-status.json (healthz/metrics 可观测)。
+  # sub-auto-refresh 本身就是单行 JSON, 取末行即可;
+  # rules-reconcile 打的是多行美化 JSON, tail -1 只会拿到孤零零的 "}" ——
+  # 先把空白压成单个空格再存, 让该字段真正携带 reconcile 结果。
   case "$label" in
-    sub-auto-refresh|rules-reconcile) last_out[$label]="$(printf '%s' "$out" | tail -1)" ;;
+    sub-auto-refresh) last_out[$label]="$(printf '%s' "$out" | tail -1)" ;;
+    rules-reconcile)  last_out[$label]="$(printf '%s' "$out" | tr -s '[:space:]' ' ' | sed -e 's/^ //' -e 's/ $//')" ;;
   esac
   return "$rc"
 }
