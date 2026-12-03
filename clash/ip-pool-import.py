@@ -261,7 +261,6 @@ def main() -> int:
         print('[-] no clash config targets; skip', file=sys.stderr)
         return 1
     timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-    changed_live = False
     with ClashConfigLock():
         for target in targets:
             backup = Path(str(target) + f'.pre-ip-pool-best-{timestamp}')
@@ -270,8 +269,7 @@ def main() -> int:
             except OSError as e:
                 print(f'{target.name}: backup failed ({e}); refusing to write', file=sys.stderr)
                 continue
-            if update_live_config(target, entries, names) and target.name == 'config.yaml':
-                changed_live = True
+            update_live_config(target, entries, names)
     if not args.no_publish:
         republish_client_export()
     print(f'[+] ip-pool import done: {len(names)} nodes (live reload handled by keeper/gateway)')
