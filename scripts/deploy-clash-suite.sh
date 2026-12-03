@@ -34,6 +34,7 @@ MANAGED=(
   clash_lock.py
   cluster_reload.py
   hutao-bridge-guard.py
+  ip-pool-import.py
   native-recovery-monitor.sh
   probe_clash_nodes.py
   proxy-selector-guard.py

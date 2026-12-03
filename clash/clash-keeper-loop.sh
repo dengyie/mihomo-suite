@@ -180,6 +180,12 @@ while true; do
     run_logged local-import "$DIR/apply-local-import.py" || true
   fi
 
+  # IP-Pool 优选节点导入 (2026-12-03): 拉 /v1/export/clash 最优批注入
+  # local-nodes + live configs, 失败不影响后续步骤 (下轮重试)。
+  if [ -x "$DIR/ip-pool-import.py" ]; then
+    run_logged ip-pool-import "$DIR/ip-pool-import.py" --once || true
+  fi
+
   # 订阅自动刷新 (服务端兜底): 机场上游轮换入口端点后, 缓存节点会静默死亡。
   # 每轮只刷新到期的订阅 (默认 6h), 失败退避 (默认 1h), self_published/raw 跳过。
   # 刷新成功后按输入指纹重渲染客户端导出 (指纹不变则不落盘)。

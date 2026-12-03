@@ -78,7 +78,7 @@ CLIENT_EXPORT_TOKEN_MODE = 0o640
 # 2026-12-02: REV '24' - 规则表去冗余: 删 4 条被更宽规则完全覆盖的条目
 #   (anthropic.auth0.com<-auth0.com, clerk.anthropic.com<-anthropic.com,
 #   sift.com/siftscience.com<-DOMAIN-KEYWORD,sift); AI 四组构造收敛为单表达式
-CLIENT_EXPORT_RENDER_REV = '24'
+CLIENT_EXPORT_RENDER_REV = '25'
 # 客户端订阅保留节点定义(本地 Merge.yaml listeners 等直接引用); 裸 AWS 节点不进
 # AUTO/业务组(本地 Script.js 以梯度 fallback 组替代), REV 19 起仅在 PROXY 全量手选中暴露。
 CLIENT_HIDE_FROM_GROUPS = frozenset({
@@ -430,6 +430,10 @@ LOCAL_GROUP_CLAUDE = 'claude'
 LOCAL_GROUP_META = 'meta'
 LOCAL_GROUP_US = 'us'
 LOCAL_GROUP_GROK = 'grok'
+# 2026-12-03: IP-Pool 优选节点 (ip-pool-import.py 拉池导入, ``[ip-pool] `` 前缀)
+LOCAL_GROUP_IP_POOL = 'ip-pool'
+IP_POOL_TAG = '[ip-pool] '
+IP_POOL_GROUP = 'IP-Pool'
 
 
 def _is_us_google_node(name: str) -> bool:
@@ -3411,6 +3415,15 @@ class SubscriptionEngine:
             elif bare in available:
                 home_members.append(bare)
         home_members = home_members or ['DIRECT']
+        # 2026-12-03: IP-Pool 优选组 — groups.ip-pool 声明优先, 否则回退到全部
+        # 可用的 [ip-pool] 节点 (fallback 清单语义与其余业务组一致)。
+        ip_pool_fallback = [n for n in names if n.startswith(IP_POOL_TAG)]
+        ip_pool_members = resolve_simple_group(
+            simple_groups,
+            LOCAL_GROUP_IP_POOL,
+            available,
+            fallback=ip_pool_fallback,
+        ) or ip_pool_fallback
         self_cidrs = derive_self_direct_cidrs(proxies)
         tun = dict(CLIENT_TUN)
         tun['route-exclude-address'] = list(self_cidrs) or []
@@ -3454,6 +3467,13 @@ class SubscriptionEngine:
                     'type': 'select',
                     'proxies': home_members,
                 },
+                # 2026-12-03: IP-Pool 优选节点组 (ip-pool-import.py 注入的
+                # ``[ip-pool] `` 前缀节点)。url-test 组内择优; 成员缺失时整组
+                # 不渲染 (mihomo 拒绝空成员组), 不做空兜底。
+                *(
+                    [_business_group(IP_POOL_GROUP, 'url-test', ip_pool_members)]
+                    if ip_pool_members else []
+                ),
             ] + gradient_groups,
             'rules': _dedupe_keep_order(
                 list(CLIENT_DOMESTIC_MEDIA_RULES)

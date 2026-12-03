@@ -37,6 +37,7 @@ ROOT = Path(os.environ.get('CLASH_ROOT', '/personal/clash')).resolve()
 GROUP = '🌐 本机导入'
 VPS_GROUP = 'vps-import'
 SELF_TAG = '[自建] '
+IP_POOL_TAG = '[ip-pool] '
 THIRD_PARTY_PREFIXES = tuple(
     p.strip() for p in os.environ.get('THIRD_PARTY_PREFIXES', 'SUB-,JX-,GL-,JS-,KQ-').split(',') if p.strip()
 )
@@ -592,6 +593,10 @@ def build_data(
         orphan = (
             bool(injected_prefix.match(p_name))
             and not p_name.startswith(SELF_TAG)
+            # IP-Pool nodes are injected/retired by ip-pool-import.py (the
+            # pool-file groups.ip-pool whitelist); this sweep must not fight
+            # that writer over them.
+            and not p_name.startswith(IP_POOL_TAG)
             and p_name not in imported_names
             and p_name not in relayed
             and not is_disabled(p_name, disabled)
